@@ -1,0 +1,70 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare bundled offline web assets
+        run: |
+          mkdir -p ios/www
+          cp index.html style.css logic.js app.js ios/www/
+          echo "1.1.0" > ios/www/version.txt
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app (arm64)
+        run: |
+          xcodebuild \
+            -project ios/GiaSuGioi.xcodeproj \
+            -scheme GiaSuGioi \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package GiaSuGioi.ipa
+        run: |
+          rm -rf build/Payload GiaSuGioi.ipa
+          mkdir -p build/Payload
+          cp -R build/Build/Products/Release-iphoneos/GiaSuGioi.app build/Payload/
+          cd build && zip -qry ../GiaSuGioi.ipa Payload
+          ls -lh ../GiaSuGioi.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GiaSuGioi-ipa
+          path: GiaSuGioi.ipa
+
+      - name: Publish GiaSuGioi.ipa to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.1.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" GiaSuGioi.ipa --clobber
+          else
+            gh release create "$TAG" GiaSuGioi.ipa \
+              --title "GiaSuGioi $TAG (iOS IPA)" \
+              --notes "File GiaSuGioi.ipa chưa ký (dùng ESign / Feather / Sideloadly / AltStore / SideStore để ký cài lên iPhone). Hỗ trợ chạy không cần mạng, tự đồng bộ Cloudflare và tự thông báo cập nhật ngay trong app."
+          fi

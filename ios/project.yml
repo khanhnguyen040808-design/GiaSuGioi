@@ -1,0 +1,37 @@
+name: GiaSuGioi
+options:
+  bundleIdPrefix: dev.pages.giasugioi
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  GiaSuGioi:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+      - path: www
+        type: folder
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: GiaSuGioi
+        CFBundleShortVersionString: "1.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pages.giasugioi.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO

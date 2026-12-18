@@ -1,0 +1,6 @@
+.DS_Store
+build/
+*.ipa
+ios/GiaSuGioi.xcodeproj/
+ios/www/
+worker/static-assets.js

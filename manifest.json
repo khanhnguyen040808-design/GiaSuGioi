@@ -1,0 +1,19 @@
+{
+  "name": "GiaSuGioi — Sổ Lịch Dạy & Học",
+  "short_name": "GiaSuGioi",
+  "description": "Sắp xếp lịch dạy gia sư, lịch học đại học, điểm danh tháng và tính học phí — hoạt động cả khi không có mạng.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f7fb",
+  "theme_color": "#2563eb",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

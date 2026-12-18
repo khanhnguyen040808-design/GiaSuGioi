@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="GiaSuGioi" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png" />
+  <link rel="icon" type="image/png" href="/icon-180.png" />
+  <title>GiaSuGioi — Sổ Lịch Dạy &amp; Học</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-title">GiaSuGioi</span>
+        <span id="syncBadge" class="badge badge-local">Đang kết nối...</span>
+        <span id="boardBadge" class="badge badge-board hidden"></span>
+      </div>
+      <div class="month-nav">
+        <button id="prevMonthBtn" class="icon-btn" title="Tháng trước" aria-label="Tháng trước">◀</button>
+        <input id="monthPicker" type="month" aria-label="Chọn tháng" />
+        <button id="nextMonthBtn" class="icon-btn" title="Tháng sau" aria-label="Tháng sau">▶</button>
+      </div>
+      <div class="top-actions">
+        <button id="syncNowBtn" class="btn btn-ghost hidden" title="Tải lại dữ liệu mới nhất">↻ Tải lại</button>
+        <button id="addScheduleBtn" class="btn btn-primary">+ Thêm lịch</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="readOnlyBanner" class="alert alert-info hidden">
+      <span>Bạn đang ở chế độ <strong>Chỉ xem</strong>.</span>
+      <button id="unlockEditBtn" class="btn btn-primary btn-sm" style="margin-left:8px;">🔑 Nhập mã để sửa</button>
+    </div>
+
+    <section class="summary-grid" aria-label="Tổng quan tháng">
+      <div class="stat-card">
+        <div class="stat-label">Tổng buổi đã dạy tháng này</div>
+        <div id="statTaught" class="stat-value">0 buổi</div>
+        <div id="statTaughtSub" class="stat-sub">0 chưa học · 0 nghỉ</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Tổng tiền dạy tháng này</div>
+        <div id="statEarned" class="stat-value stat-money">0đ</div>
+        <div id="statEarnedSub" class="stat-sub">Gồm buổi đã tích + buổi dạy trước đó</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Thu học phí / Công nợ</div>
+        <div id="statRemaining" class="stat-value">Đã thu đủ!</div>
+        <div id="statPaidSub" class="stat-sub">Đã thu: 0đ</div>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="students" role="tab" aria-selected="true">📊 Học sinh &amp; Công nợ</button>
+      <button class="tab" data-tab="schedule" role="tab" aria-selected="false">📅 Thời khóa biểu tuần</button>
+      <button class="tab" data-tab="share" role="tab" aria-selected="false">🔗 Chia sẻ &amp; Lưu trữ</button>
+    </nav>
+
+    <!-- TAB 1: STUDENTS, MONTHLY ATTENDANCE CHECKLIST & LEDGER -->
+    <section id="tab-students" class="tab-panel active">
+      <div class="toolbar">
+        <div>
+          <h2 class="section-title">Điểm danh tháng &amp; Công nợ (<span id="ledgerMonthTitle"></span>)</h2>
+          <p class="muted" style="margin:2px 0 0;">Chạm vào từng ngày theo lịch cố định để đổi nhanh: <strong>Chưa học → ✓ Đã dạy → ✕ Đã nghỉ</strong>.</p>
+        </div>
+        <button id="addStudentBtn" class="btn btn-primary">+ Thêm học sinh</button>
+      </div>
+
+      <div id="monthRateBanner" class="alert alert-warn hidden"></div>
+      <div id="studentFilterBar" class="filter-bar hidden">
+        <input id="studentSearchInput" type="search" placeholder="🔍 Tìm tên học sinh, môn học..." aria-label="Tìm học sinh" />
+        <button type="button" id="filterDebtBtn" class="btn btn-ghost btn-sm">Chỉ xem còn nợ</button>
+      </div>
+      <div id="studentCards" class="student-cards"></div>
+      <div id="archivedWrap" class="archived-wrap hidden"></div>
+    </section>
+
+    <!-- TAB 2: WEEKLY SCHEDULE -->
+    <section id="tab-schedule" class="tab-panel">
+      <div class="toolbar">
+        <div class="week-nav">
+          <button id="prevWeekBtn" class="btn btn-ghost">◀ Tuần trước</button>
+          <button id="todayWeekBtn" class="btn btn-ghost">Tuần này</button>
+          <button id="nextWeekBtn" class="btn btn-ghost">Tuần sau ▶</button>
+        </div>
+        <div id="weekRangeLabel" class="week-label"></div>
+        <div class="legend">
+          <span class="dot dot-study"></span>Học đại học
+          <span class="dot dot-scheduled"></span>Dạy (chưa học)
+          <span class="dot dot-taught"></span>Đã dạy / Dạy bù
+          <span class="dot dot-absent"></span>Đã nghỉ
+        </div>
+      </div>
+
+      <div id="conflictBanner" class="alert alert-danger hidden"></div>
+      <div id="weekGrid" class="week-grid"></div>
+    </section>
+
+    <!-- TAB 3: SHARE, PERMISSIONS & CLOUD STORAGE -->
+    <section id="tab-share" class="tab-panel">
+      <div class="settings-grid">
+        <div class="card">
+          <h3>🔗 Chia sẻ trang web &amp; Quyền chỉnh sửa</h3>
+          <p class="muted" id="storageExplain">
+            Dữ liệu được lưu tự động trên cơ sở dữ liệu đám mây <strong>Cloudflare D1</strong>. Thoát web hay đổi sang điện thoại khác dữ liệu vẫn còn nguyên.
+          </p>
+
+          <div class="form-stack">
+            <label>
+              <span>Đường dẫn sổ hiện tại (gửi cho người khác cùng xem/dùng)</span>
+              <div class="copy-row">
+                <input id="shareLinkInput" type="text" readonly />
+                <button type="button" id="copyShareLinkBtn" class="btn btn-primary">Copy link</button>
+              </div>
+            </label>
+
+            <div class="divider"></div>
+
+            <div>
+              <strong style="font-size:0.92rem;">Tạo sổ riêng cho bạn bè dùng thử</strong>
+              <p class="muted" style="margin:4px 0 8px;">Mỗi mã sổ có dữ liệu tách biệt hoàn toàn trên Cloudflare, không lẫn với sổ của bạn.</p>
+              <div class="copy-row">
+                <input id="newBoardSlug" type="text" placeholder="VD: lop-minh-anh" />
+                <button type="button" id="createFriendBoardBtn" class="btn btn-ghost">Tạo link sổ riêng</button>
+              </div>
+            </div>
+
+            <div class="divider"></div>
+
+            <form id="pinForm" class="form-stack">
+              <strong style="font-size:0.92rem;">Khóa bảo vệ quyền chỉnh sửa (tùy chọn)</strong>
+              <p class="muted" style="margin:0;">Để trống = ai có link sổ này đều sửa được. Nếu đặt <em>Mã chỉnh sửa</em>, người khác chỉ xem được khi chưa nhập mã.</p>
+              <div class="row-2">
+                <label>
+                  <span>Mã chỉnh sửa (Edit PIN)</span>
+                  <input id="editPinInput" type="password" placeholder="Để trống nếu không khóa" />
+                </label>
+                <label>
+                  <span>Mã chỉ xem (View PIN - tùy chọn)</span>
+                  <input id="viewPinInput" type="password" placeholder="Để trống = ai có link cũng xem" />
+                </label>
+              </div>
+              <div class="btn-group">
+                <button type="submit" class="btn btn-primary">Lưu cài đặt khóa</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>📲 Cài thành App trên iPhone (dùng không cần mạng)</h3>
+          <p class="muted" style="margin-bottom:10px;">
+            Mở link này bằng <strong>Safari</strong> trên iPhone → bấm nút <strong>Chia sẻ</strong> (ô vuông có mũi tên lên) → chọn <strong>Thêm vào MH chính</strong>. App mở toàn màn hình, dùng bình thường khi mất mạng và tự đồng bộ khi có Wi-Fi/4G lại.
+          </p>
+          <div class="divider" style="margin:12px 0;"></div>
+          <h3>💾 Sao lưu dự phòng &amp; Dữ liệu mẫu</h3>
+          <p class="muted">
+            Bạn có thể tải thêm 1 bản sao lưu về máy bất cứ lúc nào, hoặc nạp nhanh dữ liệu mẫu để xem thử cách dùng.
+          </p>
+          <div class="btn-group wrap">
+            <button id="exportJsonBtn" class="btn btn-ghost">⬇ Tải bản sao lưu (.json)</button>
+            <label class="btn btn-ghost file-btn">
+              ⬆ Khôi phục (.json)
+              <input id="importJsonInput" type="file" accept="application/json" hidden />
+            </label>
+            <button id="loadDemoBtn" class="btn btn-ghost">✨ Nạp dữ liệu mẫu</button>
+          </div>
+          <div class="divider" style="margin:12px 0;"></div>
+          <div>
+            <button id="clearAllBtn" class="btn btn-danger-ghost btn-sm">🗑 Xóa toàn bộ dữ liệu sổ này</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: ADD / EDIT STUDENT (WITH FIXED WEEKLY SCHEDULE) -->
+  <dialog id="studentModal" class="modal">
+    <form id="studentForm" method="dialog" class="modal-box">
+      <div class="modal-header">
+        <h3 id="studentModalTitle">Thêm học sinh</h3>
+        <button type="button" class="icon-btn close-modal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="form-stack">
+        <label>
+          <span>Tên học sinh *</span>
+          <input id="studentName" type="text" required placeholder="VD: Bé Minh" />
+        </label>
+        <div class="row-2">
+          <label>
+            <span>Môn học / Lớp</span>
+            <input id="studentSubject" type="text" placeholder="VD: Toán lớp 9" />
+          </label>
+          <label>
+            <span>Đơn giá mặc định (VNĐ/buổi) *</span>
+            <input id="studentRate" type="number" min="0" step="10000" required placeholder="VD: 200000" />
+            <small class="field-hint">Áp dụng cho tháng mới chưa chốt; đổi giá tháng hiện tại ở dòng Giá tháng trên thẻ HS.</small>
+          </label>
+        </div>
+        <label>
+          <span>Phụ huynh / SĐT / Ghi chú</span>
+          <input id="studentParent" type="text" placeholder="VD: Chị Lan - 090..." />
+        </label>
+
+        <div class="recurring-box">
+          <span class="field-label">Lịch dạy cố định hằng tuần (tự tạo bảng tích từng tháng)</span>
+          <div class="weekday-checks" id="studentFixedDays">
+            <label><input type="checkbox" value="1" />T2</label>
+            <label><input type="checkbox" value="2" />T3</label>
+            <label><input type="checkbox" value="3" />T4</label>
+            <label><input type="checkbox" value="4" />T5</label>
+            <label><input type="checkbox" value="5" />T6</label>
+            <label><input type="checkbox" value="6" />T7</label>
+            <label><input type="checkbox" value="7" />CN</label>
+          </div>
+          <div class="row-2" style="margin-top:8px;">
+            <label>
+              <span>Giờ bắt đầu cố định</span>
+              <input id="studentFixedStart" type="time" value="18:00" />
+            </label>
+            <label>
+              <span>Giờ kết thúc cố định</span>
+              <input id="studentFixedEnd" type="time" value="20:00" />
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="archiveStudentBtn" class="btn btn-danger-ghost hidden">Ẩn học sinh</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-ghost close-modal">Hủy</button>
+        <button type="submit" class="btn btn-primary">Lưu</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: ADJUST TAUGHT SESSIONS COUNT (PRIOR SESSIONS BEFORE USING WEB) -->
+  <dialog id="adjustModal" class="modal">
+    <form id="adjustForm" method="dialog" class="modal-box">
+      <div class="modal-header">
+        <h3 id="adjustModalTitle">Chỉnh sửa số buổi đã dạy</h3>
+        <button type="button" class="icon-btn close-modal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="form-stack">
+        <p id="adjustHint" class="muted"></p>
+        <div class="row-2">
+          <label>
+            <span>Buổi đã dạy trước khi dùng web (cộng thêm)</span>
+            <input id="adjustExtraInput" type="number" step="1" value="0" required />
+          </label>
+          <label>
+            <span>Hoặc nhập thẳng TỔNG số buổi tháng này</span>
+            <input id="adjustTotalInput" type="number" min="0" step="1" value="0" required />
+          </label>
+        </div>
+        <label>
+          <span>Ghi chú (VD: Đã dạy 4 buổi đầu tháng trước khi tạo web)</span>
+          <input id="adjustNoteInput" type="text" placeholder="VD: Dạy trước khi dùng web" />
+        </label>
+        <div id="adjustPreview" class="alert alert-info" style="margin:0;"></div>
+      </div>
+      <div class="modal-footer">
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-ghost close-modal">Hủy</button>
+        <button type="submit" class="btn btn-primary">Lưu số buổi</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: ADD / EDIT SESSION -->
+  <dialog id="sessionModal" class="modal">
+    <form id="sessionForm" method="dialog" class="modal-box">
+      <div class="modal-header">
+        <h3 id="sessionModalTitle">Thêm lịch mới</h3>
+        <button type="button" class="icon-btn close-modal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="form-stack">
+        <div class="segmented" id="sessionTypeGroup">
+          <label><input type="radio" name="sessionType" value="tutor" checked /><span>Dạy gia sư / Buổi bù</span></label>
+          <label><input type="radio" name="sessionType" value="study" /><span>Học trên trường</span></label>
+        </div>
+
+        <label id="studentSelectWrap">
+          <span>Học sinh</span>
+          <select id="sessionStudent"></select>
+        </label>
+
+        <label id="studyTitleWrap" class="hidden">
+          <span>Tên môn học / Hoạt động</span>
+          <input id="sessionTitle" type="text" placeholder="VD: Giải tích 1 - P.B402" />
+        </label>
+
+        <div id="quickStatusWrap">
+          <span class="field-label">Trạng thái buổi dạy (chạm nhanh)</span>
+          <div class="status-pills" id="statusPills">
+            <button type="button" class="pill" data-status="scheduled">Chưa học</button>
+            <button type="button" class="pill" data-status="taught">✓ Đã dạy</button>
+            <button type="button" class="pill" data-status="makeup">✓ Đã dạy bù</button>
+            <button type="button" class="pill" data-status="absent">✕ Đã nghỉ</button>
+          </div>
+        </div>
+
+        <div class="row-2">
+          <label>
+            <span>Ngày</span>
+            <input id="sessionDate" type="date" required />
+            <small id="fixedDateHint" class="field-hint hidden">Buổi cố định không đổi ngày trực tiếp (nếu dời buổi hãy chọn Đã nghỉ và thêm + Buổi bù).</small>
+          </label>
+          <label id="sessionFeeWrap">
+            <span>Học phí buổi này (để trống = giá mặc định)</span>
+            <input id="sessionFee" type="number" min="0" step="10000" placeholder="VD: 200000" />
+          </label>
+        </div>
+
+        <div class="row-2">
+          <label>
+            <span>Giờ bắt đầu</span>
+            <input id="sessionStart" type="time" value="18:00" required />
+          </label>
+          <label>
+            <span>Giờ kết thúc</span>
+            <input id="sessionEnd" type="time" value="20:00" required />
+          </label>
+        </div>
+
+        <div id="recurringWrap" class="recurring-box">
+          <label class="checkbox-row">
+            <input id="sessionRecurring" type="checkbox" />
+            <span>Lặp lại hằng tuần (dùng cho lịch học trên trường)</span>
+          </label>
+          <div id="recurringOptions" class="form-stack hidden">
+            <div class="weekday-checks">
+              <label><input type="checkbox" value="1" />T2</label>
+              <label><input type="checkbox" value="2" />T3</label>
+              <label><input type="checkbox" value="3" />T4</label>
+              <label><input type="checkbox" value="4" />T5</label>
+              <label><input type="checkbox" value="5" />T6</label>
+              <label><input type="checkbox" value="6" />T7</label>
+              <label><input type="checkbox" value="7" />CN</label>
+            </div>
+            <label>
+              <span>Lặp đến hết ngày</span>
+              <input id="sessionRepeatUntil" type="date" />
+            </label>
+          </div>
+        </div>
+
+        <label>
+          <span>Ghi chú ngắn (bài đã dạy / bài tập về nhà / phòng học)</span>
+          <textarea id="sessionNote" rows="2" placeholder="VD: Xong chương 2, dặn làm bài tập trang 45"></textarea>
+        </label>
+
+        <div id="sessionConflictPreview" class="alert alert-danger hidden"></div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="deleteSessionBtn" class="btn btn-danger-ghost hidden">Xóa buổi</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-ghost close-modal">Hủy</button>
+        <button type="submit" class="btn btn-primary">Lưu</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: RECORD PAYMENT -->
+  <dialog id="paymentModal" class="modal">
+    <form id="paymentForm" method="dialog" class="modal-box">
+      <div class="modal-header">
+        <h3 id="paymentModalTitle">Cập nhật thu học phí</h3>
+        <button type="button" class="icon-btn close-modal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="form-stack">
+        <p id="paymentHint" class="muted"></p>
+        <label>
+          <span>Số tiền đã thu trong tháng này (VNĐ)</span>
+          <input id="paymentAmount" type="number" min="0" step="10000" required />
+        </label>
+        <div class="btn-group">
+          <button type="button" id="payFullBtn" class="btn btn-ghost">Đặt = Thu đủ tháng này</button>
+          <button type="button" id="payZeroBtn" class="btn btn-ghost">Đặt = 0đ</button>
+        </div>
+        <label>
+          <span>Ghi chú (VD: CK ngày 28/12, đóng trước 4 buổi...)</span>
+          <input id="paymentNote" type="text" />
+        </label>
+      </div>
+      <div class="modal-footer">
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-ghost close-modal">Hủy</button>
+        <button type="submit" class="btn btn-primary">Lưu thanh toán</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: EDIT PER-SESSION FEES IN MONTH -->
+  <dialog id="sessionFeesModal" class="modal">
+    <form id="sessionFeesForm" method="dialog" class="modal-box">
+      <div class="modal-header">
+        <h3 id="sessionFeesModalTitle">Chỉnh sửa giá từng buổi</h3>
+        <button type="button" class="icon-btn close-modal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="form-stack">
+        <p id="sessionFeesHint" class="muted" style="margin:0;"></p>
+        <div class="btn-group">
+          <button type="button" id="resetAllSessionFeesBtn" class="btn btn-ghost btn-sm">↺ Đặt tất cả về giá mặc định tháng này</button>
+        </div>
+        <div id="sessionFeesList" class="fee-list"></div>
+      </div>
+      <div class="modal-footer">
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-ghost close-modal">Hủy</button>
+        <button type="submit" class="btn btn-primary">Lưu giá các buổi</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: CONFIRM / UPDATE MONTHLY RATE -->
+  <dialog id="monthRateModal" class="modal">
+    <form id="monthRateForm" method="dialog" class="modal-box">
+      <div class="modal-header">
+        <h3 id="monthRateModalTitle">Cập nhật đơn giá tháng</h3>
+        <button type="button" class="icon-btn close-modal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="form-stack">
+        <p id="monthRateHint" class="muted" style="margin:0;"></p>
+        <label>
+          <span>Đơn giá áp dụng cho tháng này (VNĐ / buổi) *</span>
+          <input id="monthRateInput" type="number" min="0" step="10000" required />
+        </label>
+        <label class="checkbox-row">
+          <input id="monthRateUpdateDefault" type="checkbox" checked />
+          <span>Dùng làm giá gợi ý cho các tháng tiếp theo (không ảnh hưởng các tháng cũ đã chốt)</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-ghost close-modal">Hủy</button>
+        <button type="submit" class="btn btn-primary">Chốt giá tháng này</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: ENTER PIN TO UNLOCK -->
+  <dialog id="pinUnlockModal" class="modal">
+    <form id="pinUnlockForm" method="dialog" class="modal-box">
+      <div class="modal-header">
+        <h3>Nhập mã truy cập sổ</h3>
+        <button type="button" class="icon-btn close-modal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="form-stack">
+        <p id="pinUnlockMsg" class="muted">Sổ này được khóa bằng mã PIN. Nhập mã chỉnh sửa (hoặc mã xem) để tiếp tục.</p>
+        <label>
+          <span>Mã PIN</span>
+          <input id="pinUnlockInput" type="password" required />
+        </label>
+      </div>
+      <div class="modal-footer">
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-ghost close-modal">Đóng</button>
+        <button type="submit" class="btn btn-primary">Xác nhận</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="logic.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
