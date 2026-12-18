@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-ipa
+  cancel-in-progress: true
+
 jobs:
   build-ipa:
     runs-on: macos-15-intel
@@ -21,8 +25,14 @@ jobs:
           cp index.html style.css logic.js app.js ios/www/
           echo "1.1.0" > ios/www/version.txt
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install XcodeGen (prebuilt binary)
+        run: |
+          curl -sSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o /tmp/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-pkg
+          sudo install -m 755 /tmp/xcodegen-pkg/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          sudo mkdir -p /usr/local/share/xcodegen
+          sudo cp -R /tmp/xcodegen-pkg/xcodegen/share/xcodegen/* /usr/local/share/xcodegen/
+          xcodegen --version
 
       - name: Generate Xcode project
         working-directory: ios
