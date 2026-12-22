@@ -83,6 +83,10 @@
     return `fix_${studentId}_${date}`;
   }
 
+  function courseSessionId(courseId, date) {
+    return `mon_${courseId}_${date}`;
+  }
+
   function monthStudentKey(monthKey, studentId) {
     return `${monthKey}__${studentId}`;
   }
@@ -147,6 +151,41 @@
     };
   }
 
+  function validateCourse(input) {
+    const name = String(input?.name || '').trim();
+    if (!name) return { ok: false, error: 'Vui lòng nhập tên môn học.' };
+    const weekdays = normalizeFixedDays(input?.weekdays);
+    if (weekdays.length === 0) return { ok: false, error: 'Hãy chọn ít nhất 1 thứ học trong tuần.' };
+    const start = String(input?.start || '').trim();
+    const end = String(input?.end || '').trim();
+    const sMin = parseTimeMinutes(start);
+    const eMin = parseTimeMinutes(end);
+    if (sMin === null || eMin === null || eMin <= sMin) {
+      return { ok: false, error: 'Giờ học không hợp lệ (giờ kết thúc phải sau giờ bắt đầu).' };
+    }
+    const startDate = String(input?.startDate || '').trim();
+    const endDate = String(input?.endDate || '').trim();
+    if (startDate && !parseDateYMD(startDate)) return { ok: false, error: 'Ngày bắt đầu học kỳ không hợp lệ.' };
+    if (endDate && !parseDateYMD(endDate)) return { ok: false, error: 'Ngày kết thúc học kỳ không hợp lệ.' };
+    if (startDate && endDate && endDate < startDate) {
+      return { ok: false, error: 'Ngày kết thúc phải từ ngày bắt đầu trở đi.' };
+    }
+    return {
+      ok: true,
+      value: {
+        id: input.id || genId('mon'),
+        name,
+        weekdays,
+        start,
+        end,
+        startDate,
+        endDate,
+        note: String(input?.note || '').trim(),
+        active: input?.active !== false,
+      },
+    };
+  }
+
   function validateSession(input) {
     const type = input?.type === 'study' ? 'study' : 'tutor';
     const date = String(input?.date || '').trim();
@@ -164,9 +203,7 @@
       return { ok: false, error: 'Vui lòng chọn học sinh cho buổi dạy.' };
     }
 
-    const status = type === 'study'
-      ? 'scheduled'
-      : (SESSION_STATUS[input?.status] ? input.status : 'scheduled');
+    const status = SESSION_STATUS[input?.status] ? input.status : 'scheduled';
 
     const feeRaw = input?.fee;
     let fee = null;
@@ -188,6 +225,7 @@
         end,
         title,
         studentId: type === 'tutor' ? String(input.studentId) : '',
+        courseId: type === 'study' && input?.courseId ? String(input.courseId) : '',
         status,
         fee,
         note: String(input?.note || '').trim(),
@@ -242,11 +280,12 @@
   function expandSessionsForDates(state, dates) {
     const dateSet = new Set(dates || []);
     const explicit = (state?.sessions || []).filter((s) => dateSet.has(s.date));
-    const existingKeys = new Set(
+    const existingTutorKeys = new Set(
       explicit
         .filter((s) => s.type === 'tutor')
         .map((s) => `${s.studentId}__${s.date}`)
     );
+    const existingIds = new Set(explicit.map((s) => s.id));
 
     const out = explicit.slice();
     for (const st of state?.students || []) {
@@ -255,7 +294,7 @@
       if (daySet.size === 0) continue;
       for (const date of dateSet) {
         if (!daySet.has(getIsoWeekday(date))) continue;
-        if (existingKeys.has(`${st.id}__${date}`)) continue;
+        if (existingTutorKeys.has(`${st.id}__${date}`)) continue;
         out.push({
           id: fixedSessionId(st.id, date),
           type: 'tutor',
@@ -271,8 +310,47 @@
         });
       }
     }
+
+    for (const c of state?.courses || []) {
+      if (c.active === false) continue;
+      const daySet = new Set(normalizeFixedDays(c.weekdays));
+      if (daySet.size === 0) continue;
+      for (const date of dateSet) {
+        if (c.startDate && date < c.startDate) continue;
+        if (c.endDate && date > c.endDate) continue;
+        if (!daySet.has(getIsoWeekday(date))) continue;
+        const cid = courseSessionId(c.id, date);
+        if (existingIds.has(cid)) continue;
+        out.push({
+          id: cid,
+          type: 'study',
+          date,
+          start: c.start || '07:00',
+          end: c.end || '09:00',
+          title: c.name,
+          studentId: '',
+          courseId: c.id,
+          status: 'scheduled',
+          fee: null,
+          note: c.note || '',
+          isVirtualCourse: true,
+        });
+      }
+    }
+
     out.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
     return out;
+  }
+
+  // Removes legacy disconnected study sessions matching a title (case-insensitive)
+  // when converting that subject into a unified fixed course.
+  function removeLegacyStudyByTitle(sessions, title) {
+    const target = String(title || '').trim().toLowerCase();
+    if (!target) return (sessions || []).slice();
+    return (sessions || []).filter((s) => {
+      if (s.type !== 'study' || s.courseId) return true;
+      return String(s.title || '').trim().toLowerCase() !== target;
+    });
   }
 
   function getStudentMonthSlots(state, student, monthKey) {
@@ -334,7 +412,7 @@
   function findConflicts(sessions) {
     const byDate = new Map();
     for (const s of sessions || []) {
-      if (s.type === 'tutor' && s.status === 'absent') continue;
+      if (s.status === 'absent') continue;
       const startMin = parseTimeMinutes(s.start);
       const endMin = parseTimeMinutes(s.end);
       if (startMin === null || endMin === null || endMin <= startMin) continue;
@@ -578,14 +656,17 @@
     formatDateVN,
     genId,
     fixedSessionId,
+    courseSessionId,
     monthStudentKey,
     normalizeFixedDays,
     resolveStudentMonthRate,
     validateStudent,
+    validateCourse,
     validateSession,
     generateRecurringSessions,
     getMonthFixedDates,
     expandSessionsForDates,
+    removeLegacyStudyByTitle,
     getStudentMonthSlots,
     nextAttendanceStatus,
     findConflicts,

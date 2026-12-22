@@ -23,7 +23,7 @@ jobs:
         run: |
           mkdir -p ios/www
           cp index.html style.css logic.js app.js ios/www/
-          echo "1.1.0" > ios/www/version.txt
+          echo "1.2.0" > ios/www/version.txt
 
       - name: Install XcodeGen (prebuilt binary)
         run: |
@@ -70,7 +70,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v1.1.0"
+          TAG="v1.2.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" GiaSuGioi.ipa --clobber
           else

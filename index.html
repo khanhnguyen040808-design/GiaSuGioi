@@ -89,6 +89,7 @@
           <button id="prevWeekBtn" class="btn btn-ghost">◀ Tuần trước</button>
           <button id="todayWeekBtn" class="btn btn-ghost">Tuần này</button>
           <button id="nextWeekBtn" class="btn btn-ghost">Tuần sau ▶</button>
+          <button id="manageCoursesBtn" class="btn btn-primary">📚 Môn học cố định</button>
         </div>
         <div id="weekRangeLabel" class="week-label"></div>
         <div class="legend">
@@ -357,6 +358,16 @@
           <textarea id="sessionNote" rows="2" placeholder="VD: Xong chương 2, dặn làm bài tập trang 45"></textarea>
         </label>
 
+        <div id="studyCourseShortcut" class="alert alert-info hidden" style="margin:0;justify-content:space-between;gap:8px;">
+          <span id="studyCourseShortcutText">Muốn sửa giờ/thứ cho tất cả các tuần của môn này?</span>
+          <button type="button" id="editWholeCourseBtn" class="btn btn-primary btn-sm">⚙ Đặt lịch cố định cả môn</button>
+        </div>
+
+        <label id="studyCancelTodayWrap" class="checkbox-row hidden">
+          <input id="studyCancelToday" type="checkbox" />
+          <span>Nghỉ / Hủy riêng buổi học hôm nay (không ảnh hưởng các tuần khác)</span>
+        </label>
+
         <div id="sessionConflictPreview" class="alert alert-danger hidden"></div>
       </div>
 
@@ -443,6 +454,95 @@
         <div class="spacer"></div>
         <button type="button" class="btn btn-ghost close-modal">Hủy</button>
         <button type="submit" class="btn btn-primary">Chốt giá tháng này</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: MANAGE FIXED UNIVERSITY COURSES -->
+  <dialog id="coursesModal" class="modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>📚 Lịch học cố định theo môn</h3>
+        <button type="button" class="icon-btn close-modal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="form-stack">
+        <p class="muted" style="margin:0;">Đặt lịch cố định 1 lần cho mỗi môn học đại học — sửa giờ hay thứ là <strong>tự cập nhật cho tất cả các tuần</strong>, không phải sửa từng buổi lẻ.</p>
+        <div>
+          <button type="button" id="addCourseBtn" class="btn btn-primary btn-sm">+ Thêm môn học cố định</button>
+        </div>
+        <div id="coursesList" class="course-list"></div>
+        <div id="legacyCoursesSection" class="hidden">
+          <div class="divider" style="margin:8px 0;"></div>
+          <strong style="font-size:0.86rem;">Môn học đang lưu rời rạc từng buổi (chưa cố định):</strong>
+          <p class="muted" style="margin:2px 0 8px;">Bấm <em>Đặt lịch cố định</em> để gom các buổi cũ lại thành 1 môn thống nhất, hết lỗi lệch giờ.</p>
+          <div id="legacyCoursesList" class="course-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-ghost close-modal">Đóng</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MODAL: ADD / EDIT FIXED COURSE -->
+  <dialog id="courseEditModal" class="modal">
+    <form id="courseEditForm" method="dialog" class="modal-box">
+      <div class="modal-header">
+        <h3 id="courseEditTitle">Thêm môn học cố định</h3>
+        <button type="button" class="icon-btn close-modal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="form-stack">
+        <label>
+          <span>Tên môn học *</span>
+          <input id="courseNameInput" type="text" required placeholder="VD: Phương trình vi phân" />
+        </label>
+        <div class="recurring-box">
+          <span class="field-label">Các thứ học cố định hằng tuần *</span>
+          <div class="weekday-checks" id="courseWeekdays">
+            <label><input type="checkbox" value="1" />T2</label>
+            <label><input type="checkbox" value="2" />T3</label>
+            <label><input type="checkbox" value="3" />T4</label>
+            <label><input type="checkbox" value="4" />T5</label>
+            <label><input type="checkbox" value="5" />T6</label>
+            <label><input type="checkbox" value="6" />T7</label>
+            <label><input type="checkbox" value="7" />CN</label>
+          </div>
+          <div class="row-2" style="margin-top:8px;">
+            <label>
+              <span>Giờ bắt đầu *</span>
+              <input id="courseStartInput" type="time" value="07:00" required />
+            </label>
+            <label>
+              <span>Giờ kết thúc *</span>
+              <input id="courseEndInput" type="time" value="09:30" required />
+            </label>
+          </div>
+        </div>
+        <div class="row-2">
+          <label>
+            <span>Từ ngày (tùy chọn)</span>
+            <input id="courseStartDateInput" type="date" />
+          </label>
+          <label>
+            <span>Đến ngày (tùy chọn)</span>
+            <input id="courseEndDateInput" type="date" />
+          </label>
+        </div>
+        <label>
+          <span>Phòng học / Ghi chú chung</span>
+          <input id="courseNoteInput" type="text" placeholder="VD: Phòng B402" />
+        </label>
+        <label id="courseReplaceLegacyWrap" class="checkbox-row hidden">
+          <input id="courseReplaceLegacy" type="checkbox" checked />
+          <span id="courseReplaceLegacyLabel">Xóa các buổi cũ trùng tên để thay bằng lịch cố định này</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="deleteCourseBtn" class="btn btn-danger-ghost hidden">Xóa môn</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-ghost close-modal">Hủy</button>
+        <button type="submit" class="btn btn-primary">Lưu lịch cố định</button>
       </div>
     </form>
   </dialog>

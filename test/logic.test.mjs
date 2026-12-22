@@ -89,4 +89,47 @@ const L = require('../logic.js');
   assert.equal(sum.scheduledCount, 0);
 }
 
-console.log('ALL TESTS PASSED (4/4)');
+// 5. Fixed university courses expand cleanly across weeks, respect semester bounds, and replace legacy copies
+{
+  const courseRes = L.validateCourse({
+    id: 'mon_ptvp',
+    name: 'Phương trình vi phân',
+    weekdays: [3], // T4
+    start: '06:45',
+    end: '09:25',
+    startDate: '2026-12-16',
+    endDate: '2027-01-27',
+    note: 'P.B402',
+  });
+  assert.equal(courseRes.ok, true);
+
+  const state = {
+    students: [
+      { id: 'hs_1', name: 'Bé Minh', defaultRate: 100000, fixedDays: [3], fixedStart: '08:00', fixedEnd: '10:00', active: true },
+    ],
+    courses: [courseRes.value],
+    sessions: [
+      // Legacy disconnected study sessions of the same subject
+      { id: 'old1', type: 'study', date: '2026-12-16', start: '06:45', end: '09:25', title: 'phương trình vi phân', status: 'scheduled' },
+      { id: 'old2', type: 'study', date: '2026-12-23', start: '18:00', end: '20:00', title: 'phương trình vi phân', status: 'scheduled' },
+      { id: 'other', type: 'study', date: '2026-12-23', start: '12:45', end: '16:20', title: 'tin học', status: 'scheduled' },
+    ],
+  };
+
+  state.sessions = L.removeLegacyStudyByTitle(state.sessions, 'Phương trình vi phân');
+  assert.equal(state.sessions.length, 1);
+  assert.equal(state.sessions[0].id, 'other');
+
+  // Within semester bounds -> expands on Wed 2026-12-23, NOT on Wed 2026-12-09 (before startDate) or 2027-02-03 (after endDate)
+  const expanded = L.expandSessionsForDates(state, ['2026-12-09', '2026-12-23', '2027-02-03']);
+  const ptvpSlots = expanded.filter((s) => s.courseId === 'mon_ptvp');
+  assert.deepEqual(ptvpSlots.map((s) => s.date), ['2026-12-23']);
+  assert.equal(ptvpSlots[0].start, '06:45');
+  assert.equal(ptvpSlots[0].end, '09:25');
+
+  // Detects conflict between fixed course (06:45-09:25) and fixed tutoring (08:00-10:00) on 2026-12-23
+  const conflicts = L.findConflicts(expanded);
+  assert.equal(conflicts.has(ptvpSlots[0].id), true);
+}
+
+console.log('ALL TESTS PASSED (5/5)');

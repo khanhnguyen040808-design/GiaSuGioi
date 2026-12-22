@@ -2,8 +2,8 @@ const MAX_BODY_BYTES = 500_000;
 const BOARD_RE = /^[a-z0-9_-]{1,40}$/i;
 const ASSET_PATHS = new Set(['/index.html', '/style.css', '/logic.js', '/app.js', '/manifest.json', '/sw.js', '/icon-180.png']);
 const CACHE_TTL_MS = 60_000;
-const APP_VERSION = '1.1.0';
-const APP_VERSION_NOTES = 'Gom lưu chống xung đột khi bấm nhanh, sửa thao tác buổi cố định, lọc học sinh & khôi phục HS ẩn.';
+const APP_VERSION = '1.2.0';
+const APP_VERSION_NOTES = 'Thêm Môn học cố định: chỉnh giờ/thứ 1 lần tự áp dụng cho tất cả các tuần và gom lịch học cũ bị lệch giờ.';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -39,12 +39,13 @@ async function hashPin(boardId, pin) {
 }
 
 function emptyBoardData() {
-  return { students: [], sessions: [], payments: {}, adjustments: {}, monthlyRates: {} };
+  return { students: [], courses: [], sessions: [], payments: {}, adjustments: {}, monthlyRates: {} };
 }
 
 function validateBoardData(data) {
   if (!data || typeof data !== 'object') return false;
   if (!Array.isArray(data.students) || !Array.isArray(data.sessions)) return false;
+  if (data.courses !== undefined && !Array.isArray(data.courses)) return false;
   if (data.payments !== undefined && (typeof data.payments !== 'object' || data.payments === null)) return false;
   if (data.adjustments !== undefined && (typeof data.adjustments !== 'object' || data.adjustments === null)) return false;
   if (data.monthlyRates !== undefined && (typeof data.monthlyRates !== 'object' || data.monthlyRates === null)) return false;
@@ -185,6 +186,7 @@ export default {
           const now = new Date().toISOString();
           const serialized = JSON.stringify({
             students: body.data.students,
+            courses: body.data.courses || [],
             sessions: body.data.sessions,
             payments: body.data.payments || {},
             adjustments: body.data.adjustments || {},

@@ -43,17 +43,20 @@
   let adjustingRow = null;
   let feeEditingRow = null;
   let rateEditingRow = null;
+  let editingCourseId = null;
+  let convertingLegacyTitle = '';
   let toastTimer = null;
 
   const $ = (id) => document.getElementById(id);
 
   function emptyState() {
-    return { students: [], sessions: [], payments: {}, adjustments: {}, monthlyRates: {}, version: 0 };
+    return { students: [], courses: [], sessions: [], payments: {}, adjustments: {}, monthlyRates: {}, version: 0 };
   }
 
   function normalizeState(raw) {
     return {
       students: Array.isArray(raw?.students) ? raw.students : [],
+      courses: Array.isArray(raw?.courses) ? raw.courses : [],
       sessions: Array.isArray(raw?.sessions) ? raw.sessions : [],
       payments: raw?.payments && typeof raw.payments === 'object' ? raw.payments : {},
       adjustments: raw?.adjustments && typeof raw.adjustments === 'object' ? raw.adjustments : {},
@@ -168,6 +171,7 @@
           baseVersion: state.version,
           data: {
             students: state.students,
+            courses: state.courses,
             sessions: state.sessions,
             payments: state.payments,
             adjustments: state.adjustments,
@@ -247,6 +251,9 @@
     $('syncNowBtn').classList.toggle('hidden', !useCloud);
     $('addScheduleBtn').disabled = isReadOnly();
     $('addStudentBtn').disabled = isReadOnly();
+    $('manageCoursesBtn').disabled = isReadOnly();
+    const activeCoursesCount = (state.courses || []).filter((c) => c.active !== false).length;
+    $('manageCoursesBtn').textContent = activeCoursesCount > 0 ? `📚 Môn cố định (${activeCoursesCount})` : '📚 Môn học cố định';
     $('loadDemoBtn').classList.toggle('hidden', state.students.length > 0 || isReadOnly());
 
     if (boardId !== 'main') {
@@ -700,10 +707,12 @@
         for (const ev of dayEvents) {
           const card = document.createElement('button');
           card.type = 'button';
-          const cls = ev.type === 'study' ? 'event-study' : `event-${ev.status}`;
+          const cls = ev.status === 'absent'
+            ? 'event-absent'
+            : (ev.type === 'study' ? 'event-study' : `event-${ev.status}`);
           const isConflict = conflicts.has(ev.id);
           card.className = `event-card ${cls}${isConflict ? ' event-conflict' : ''}`;
-          card.onclick = () => openSessionModal(ev.id, ev.date, ev.isVirtualFixed ? ev : null);
+          card.onclick = () => openSessionModal(ev.id, ev.date, (ev.isVirtualFixed || ev.isVirtualCourse) ? ev : null);
 
           const timeRow = document.createElement('div');
           timeRow.className = 'event-time';
@@ -1100,18 +1109,47 @@
     editingVirtualSlot = !existing && virtualSlot ? virtualSlot : null;
 
     const src = existing || editingVirtualSlot || preset || null;
-    const isFixedSlot = Boolean(editingVirtualSlot) || (Boolean(existing) && existing.id.startsWith('fix_'));
+    const isFixedTutor = Boolean(editingVirtualSlot?.isVirtualFixed) || (Boolean(existing) && existing.id.startsWith('fix_'));
+    const isFixedCourse = Boolean(editingVirtualSlot?.isVirtualCourse) || Boolean(existing?.courseId) || (Boolean(existing) && existing.id.startsWith('mon_'));
+    const isFixedSlot = isFixedTutor || isFixedCourse;
+
     $('sessionModalTitle').textContent = (existing || editingVirtualSlot) ? 'Chi tiết buổi học / dạy' : 'Thêm lịch mới';
-    // Fixed-schedule sessions use status pills instead of Delete (deleting would just regenerate the virtual slot).
+    // Fixed-schedule sessions use status pills / cancel-today instead of Delete (deleting would regenerate the virtual slot).
     $('deleteSessionBtn').classList.toggle('hidden', !existing || isFixedSlot || isReadOnly());
     $('sessionDate').disabled = isFixedSlot;
     $('fixedDateHint').classList.toggle('hidden', !isFixedSlot);
+    $('fixedDateHint').textContent = isFixedCourse
+      ? 'Buổi thuộc môn học cố định — bấm "Sửa lịch cố định cả môn" để đổi giờ/thứ cho tất cả các tuần.'
+      : 'Buổi cố định không đổi ngày trực tiếp (nếu dời buổi hãy chọn Đã nghỉ và thêm + Buổi bù).';
 
     const type = src?.type || 'tutor';
     document.querySelector(`input[name="sessionType"][value="${type}"]`).checked = true;
     const lockType = Boolean(existing || editingVirtualSlot);
     document.querySelectorAll('input[name="sessionType"]').forEach((r) => { r.disabled = lockType; });
     populateStudentDropdown(src?.studentId);
+
+    // Shortcut for editing or converting a study subject's fixed schedule
+    const showStudyShortcut = !isReadOnly() && type === 'study' && Boolean(existing || editingVirtualSlot);
+    $('studyCourseShortcut').classList.toggle('hidden', !showStudyShortcut);
+    if (showStudyShortcut) {
+      if (isFixedCourse) {
+        $('studyCourseShortcutText').textContent = 'Đang chỉnh riêng buổi này. Muốn đổi giờ/thứ cho mọi tuần?';
+        $('editWholeCourseBtn').textContent = '⚙ Sửa lịch cố định cả môn';
+        $('editWholeCourseBtn').onclick = () => {
+          $('sessionModal').close();
+          openCourseEditModal(src.courseId);
+        };
+      } else {
+        $('studyCourseShortcutText').textContent = 'Môn này đang lưu rời từng buổi. Gom thành lịch cố định cho mọi tuần?';
+        $('editWholeCourseBtn').textContent = '⚙ Đặt lịch cố định cả môn';
+        $('editWholeCourseBtn').onclick = () => {
+          $('sessionModal').close();
+          openCourseEditFromLegacy(src.title, src);
+        };
+      }
+    }
+    $('studyCancelTodayWrap').classList.toggle('hidden', !(type === 'study' && isFixedCourse));
+    $('studyCancelToday').checked = type === 'study' && src?.status === 'absent';
 
     $('sessionTitle').value = src?.title || '';
     const dateVal = src?.date || defaultDate || L.todayYMD();
@@ -1147,6 +1185,8 @@
     const type = document.querySelector('input[name="sessionType"]:checked').value;
     const studentId = $('sessionStudent').value;
     const student = state.students.find((s) => s.id === studentId);
+    const existingCourseId = editingVirtualSlot?.courseId || state.sessions.find((s) => s.id === editingSessionId)?.courseId || '';
+    const studyStatus = (type === 'study' && existingCourseId && $('studyCancelToday').checked) ? 'absent' : 'scheduled';
     const payload = {
       id: editingSessionId || editingVirtualSlot?.id || undefined,
       type,
@@ -1154,8 +1194,9 @@
       start: $('sessionStart').value,
       end: $('sessionEnd').value,
       studentId: type === 'tutor' ? studentId : '',
+      courseId: type === 'study' ? existingCourseId : '',
       title: type === 'tutor' ? (student ? student.name : '') : $('sessionTitle').value,
-      status: type === 'tutor' ? selectedStatus : 'scheduled',
+      status: type === 'tutor' ? selectedStatus : studyStatus,
       fee: $('sessionFee').value,
       note: $('sessionNote').value,
     };
@@ -1198,6 +1239,224 @@
     state.sessions = state.sessions.filter((s) => s.id !== editingSessionId);
     $('sessionModal').close();
     await persistChange();
+  });
+
+  // --- Fixed University Courses Modal ---
+  function groupLegacyStudySessions() {
+    const groups = new Map();
+    for (const s of state.sessions || []) {
+      if (s.type !== 'study' || s.courseId) continue;
+      const key = String(s.title || '').trim().toLowerCase();
+      if (!key) continue;
+      if (!groups.has(key)) groups.set(key, { title: s.title.trim(), sessions: [] });
+      groups.get(key).sessions.push(s);
+    }
+    return Array.from(groups.values()).map((g) => {
+      g.sessions.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+      const timeSet = new Set(g.sessions.map((s) => `${s.start}-${s.end}`));
+      const weekdays = L.normalizeFixedDays(g.sessions.map((s) => L.getIsoWeekday(s.date)));
+      return {
+        title: g.title,
+        count: g.sessions.length,
+        weekdays,
+        startDate: g.sessions[0].date,
+        endDate: g.sessions[g.sessions.length - 1].date,
+        firstSession: g.sessions[0],
+        hasMismatchedTimes: timeSet.size > 1,
+        timeSummary: Array.from(timeSet).join(', '),
+      };
+    });
+  }
+
+  function renderCoursesModal() {
+    const list = $('coursesList');
+    list.innerHTML = '';
+    const courses = (state.courses || []).filter((c) => c.active !== false);
+
+    if (courses.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.style.margin = '4px 0';
+      p.textContent = 'Chưa có môn học cố định nào. Hãy bấm "+ Thêm môn học cố định" hoặc chuyển từ danh sách bên dưới.';
+      list.appendChild(p);
+    } else {
+      for (const c of courses) {
+        const item = document.createElement('div');
+        item.className = 'course-item';
+
+        const info = document.createElement('div');
+        const daysStr = L.normalizeFixedDays(c.weekdays).map((d) => L.DAY_SHORT[d]).join(', ');
+        const rangeStr = (c.startDate || c.endDate)
+          ? ` · ${c.startDate ? L.formatDateVN(c.startDate) : '...'}–${c.endDate ? L.formatDateVN(c.endDate) : '...'}`
+          : '';
+        const nameEl = document.createElement('strong');
+        nameEl.textContent = c.name;
+        const subEl = document.createElement('div');
+        subEl.className = 'stat-sub';
+        subEl.textContent = `${daysStr} · ${c.start}–${c.end}${rangeStr}${c.note ? ' · ' + c.note : ''}`;
+        info.append(nameEl, subEl);
+
+        const btns = document.createElement('div');
+        btns.className = 'btn-group';
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn btn-ghost btn-sm';
+        editBtn.textContent = 'Sửa';
+        editBtn.onclick = () => openCourseEditModal(c.id);
+        btns.appendChild(editBtn);
+
+        item.append(info, btns);
+        list.appendChild(item);
+      }
+    }
+
+    const legacy = groupLegacyStudySessions();
+    const legSec = $('legacyCoursesSection');
+    const legList = $('legacyCoursesList');
+    legList.innerHTML = '';
+    if (legacy.length === 0) {
+      legSec.classList.add('hidden');
+    } else {
+      legSec.classList.remove('hidden');
+      for (const g of legacy) {
+        const item = document.createElement('div');
+        item.className = 'course-item' + (g.hasMismatchedTimes ? ' course-item-warn' : '');
+
+        const info = document.createElement('div');
+        const daysStr = g.weekdays.map((d) => L.DAY_SHORT[d]).join(', ');
+        const titleEl = document.createElement('strong');
+        titleEl.textContent = g.title;
+        const cntEl = document.createElement('span');
+        cntEl.className = 'stat-sub';
+        cntEl.textContent = ` (${g.count} buổi)`;
+        const subEl = document.createElement('div');
+        subEl.className = 'stat-sub';
+        subEl.textContent = `${daysStr} · ${g.timeSummary}`;
+        if (g.hasMismatchedTimes) {
+          const warnEl = document.createElement('strong');
+          warnEl.style.color = '#b45309';
+          warnEl.textContent = ' · ⚠ Các buổi đang lệch giờ!';
+          subEl.appendChild(warnEl);
+        }
+        info.append(titleEl, cntEl, subEl);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-primary btn-sm';
+        btn.textContent = '⚙ Đặt lịch cố định';
+        btn.onclick = () => openCourseEditFromLegacy(g.title, g.firstSession, g);
+
+        item.append(info, btn);
+        legList.appendChild(item);
+      }
+    }
+  }
+
+  function openCoursesModal() {
+    if (isReadOnly()) return;
+    renderCoursesModal();
+    $('coursesModal').showModal();
+  }
+
+  function openCourseEditModal(courseId) {
+    if (isReadOnly()) return;
+    editingCourseId = courseId || null;
+    convertingLegacyTitle = '';
+    const existing = courseId ? (state.courses || []).find((c) => c.id === courseId) : null;
+
+    $('courseEditTitle').textContent = existing ? 'Sửa lịch cố định môn học' : 'Thêm môn học cố định';
+    $('deleteCourseBtn').classList.toggle('hidden', !existing);
+    $('courseReplaceLegacyWrap').classList.add('hidden');
+
+    $('courseNameInput').value = existing?.name || '';
+    $('courseStartInput').value = existing?.start || '07:00';
+    $('courseEndInput').value = existing?.end || '09:30';
+    $('courseStartDateInput').value = existing?.startDate || '';
+    $('courseEndDateInput').value = existing?.endDate || '';
+    $('courseNoteInput').value = existing?.note || '';
+
+    const daySet = new Set(L.normalizeFixedDays(existing?.weekdays));
+    document.querySelectorAll('#courseWeekdays input').forEach((cb) => {
+      cb.checked = daySet.has(Number(cb.value));
+    });
+
+    $('courseEditModal').showModal();
+  }
+
+  function openCourseEditFromLegacy(title, refSession, groupInfo) {
+    if (isReadOnly()) return;
+    editingCourseId = null;
+    convertingLegacyTitle = String(title || '').trim();
+    const g = groupInfo || groupLegacyStudySessions().find((x) => x.title.toLowerCase() === convertingLegacyTitle.toLowerCase());
+
+    $('courseEditTitle').textContent = `Đặt lịch cố định — ${convertingLegacyTitle}`;
+    $('deleteCourseBtn').classList.add('hidden');
+    $('courseReplaceLegacyWrap').classList.remove('hidden');
+    $('courseReplaceLegacy').checked = true;
+    $('courseReplaceLegacyLabel').textContent = `Xóa ${g ? g.count : 'các'} buổi cũ của "${convertingLegacyTitle}" để thay bằng lịch cố định thống nhất này`;
+
+    $('courseNameInput').value = convertingLegacyTitle;
+    $('courseStartInput').value = refSession?.start || g?.firstSession?.start || '07:00';
+    $('courseEndInput').value = refSession?.end || g?.firstSession?.end || '09:30';
+    $('courseStartDateInput').value = g?.startDate || '';
+    $('courseEndDateInput').value = g?.endDate || '';
+    $('courseNoteInput').value = refSession?.note || '';
+
+    const daySet = new Set(g ? g.weekdays : [L.getIsoWeekday(refSession?.date || L.todayYMD())]);
+    document.querySelectorAll('#courseWeekdays input').forEach((cb) => {
+      cb.checked = daySet.has(Number(cb.value));
+    });
+
+    $('courseEditModal').showModal();
+  }
+
+  $('courseEditForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (isReadOnly()) return;
+    const weekdays = Array.from(document.querySelectorAll('#courseWeekdays input:checked')).map((c) => Number(c.value));
+    const res = L.validateCourse({
+      id: editingCourseId || undefined,
+      name: $('courseNameInput').value,
+      weekdays,
+      start: $('courseStartInput').value,
+      end: $('courseEndInput').value,
+      startDate: $('courseStartDateInput').value,
+      endDate: $('courseEndDateInput').value,
+      note: $('courseNoteInput').value,
+      active: true,
+    });
+    if (!res.ok) {
+      alert(res.error);
+      return;
+    }
+
+    if (!Array.isArray(state.courses)) state.courses = [];
+    if (editingCourseId) {
+      const idx = state.courses.findIndex((c) => c.id === editingCourseId);
+      if (idx >= 0) state.courses[idx] = res.value;
+    } else {
+      state.courses.push(res.value);
+    }
+
+    if (convertingLegacyTitle && $('courseReplaceLegacy').checked) {
+      state.sessions = L.removeLegacyStudyByTitle(state.sessions, convertingLegacyTitle);
+    }
+
+    $('courseEditModal').close();
+    if ($('coursesModal').open) renderCoursesModal();
+    await persistChange();
+    showToast(`Đã lưu lịch cố định cho môn "${res.value.name}".`);
+  });
+
+  $('deleteCourseBtn').addEventListener('click', async () => {
+    if (!editingCourseId || isReadOnly()) return;
+    if (!confirm('Xóa lịch cố định của môn học này khỏi tất cả các tuần?')) return;
+    state.courses = (state.courses || []).filter((c) => c.id !== editingCourseId);
+    state.sessions = state.sessions.filter((s) => s.courseId !== editingCourseId);
+    $('courseEditModal').close();
+    if ($('coursesModal').open) renderCoursesModal();
+    await persistChange();
+    showToast('Đã xóa môn học cố định.');
   });
 
   // --- Payment Modal ---
@@ -1439,6 +1698,8 @@
 
   $('addScheduleBtn').onclick = () => openSessionModal(null, L.todayYMD());
   $('addStudentBtn').onclick = () => openStudentModal(null);
+  $('manageCoursesBtn').onclick = () => openCoursesModal();
+  $('addCourseBtn').onclick = () => openCourseEditModal(null);
   $('syncNowBtn').onclick = () => loadFromCloud(false);
 
   document.querySelectorAll('input[name="sessionType"]').forEach((r) => {
