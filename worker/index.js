@@ -2,8 +2,8 @@ const MAX_BODY_BYTES = 500_000;
 const BOARD_RE = /^[a-z0-9_-]{1,40}$/i;
 const ASSET_PATHS = new Set(['/index.html', '/style.css', '/logic.js', '/app.js', '/manifest.json', '/sw.js', '/icon-180.png']);
 const CACHE_TTL_MS = 60_000;
-const APP_VERSION = '1.2.0';
-const APP_VERSION_NOTES = 'Thêm Môn học cố định: chỉnh giờ/thứ 1 lần tự áp dụng cho tất cả các tuần và gom lịch học cũ bị lệch giờ.';
+const APP_VERSION = '1.2.1';
+const APP_VERSION_NOTES = 'Sửa lỗi tràn ngang màn hình iPhone và giúp nút Môn học cố định bấm nhạy gọn trên điện thoại.';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',

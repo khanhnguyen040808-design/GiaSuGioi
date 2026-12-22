@@ -1,5 +1,5 @@
 // Service Worker cho GiaSuGioi — cho phép mở và dùng đầy đủ kể cả khi mất mạng.
-const CACHE_NAME = 'giasugioi-shell-v3';
+const CACHE_NAME = 'giasugioi-shell-v4';
 const SHELL_ASSETS = [
   '/',
   '/index.html',

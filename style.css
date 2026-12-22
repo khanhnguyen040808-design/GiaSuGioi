@@ -21,12 +21,15 @@
 
 * { box-sizing: border-box; }
 
-body {
+html, body {
   margin: 0;
+  max-width: 100%;
+  overflow-x: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background: var(--bg);
   color: var(--text);
   line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
 }
 
 .hidden { display: none !important; }
@@ -401,7 +404,7 @@ body {
 }
 
 /* Weekly Schedule */
-.week-nav { display: flex; gap: 6px; }
+.week-nav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%; }
 .week-label { font-weight: 600; font-size: 0.95rem; }
 
 .legend {
@@ -491,8 +494,8 @@ body {
 .card h3 { margin: 0 0 8px; }
 .muted { color: var(--muted); font-size: 0.86rem; margin-top: 0; }
 .divider { height: 1px; background: var(--border); margin: 4px 0; }
-.copy-row { display: flex; gap: 8px; }
-.copy-row input { flex: 1; }
+.copy-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.copy-row input { flex: 1; min-width: 180px; }
 
 .btn {
   display: inline-flex;
@@ -663,7 +666,14 @@ input[type="url"], input[type="password"], select, textarea {
 }
 
 @media (max-width: 640px) {
+  .topbar-inner { padding: 8px 12px; gap: 8px; }
+  .container { padding: 12px; }
+  .tab { padding: 9px 10px; font-size: 0.86rem; }
+  .week-nav { width: 100%; }
+  .week-nav .btn { padding: 7px 10px; font-size: 0.82rem; }
+  #manageCoursesBtn { width: 100%; }
   .summary-grid { grid-template-columns: 1fr; }
   .row-2 { grid-template-columns: 1fr; }
   .money-metric { text-align: left; }
+  .fee-row { grid-template-columns: 1fr 0.7fr 1fr; gap: 6px; font-size: 0.8rem; }
 }
