@@ -569,6 +569,12 @@
     </form>
   </dialog>
 
+  <div id="undoToast" class="undo-toast hidden" role="status" aria-live="polite">
+    <span id="undoToastMsg"></span>
+    <button type="button" id="undoActionBtn" class="btn btn-primary btn-sm">Hoàn tác</button>
+    <button type="button" id="undoCloseBtn" class="undo-close" aria-label="Đóng thông báo hoàn tác">✕</button>
+  </div>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="logic.js"></script>

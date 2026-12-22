@@ -46,6 +46,8 @@
   let editingCourseId = null;
   let convertingLegacyTitle = '';
   let toastTimer = null;
+  let undoCountdownTimer = null;
+  let undoRestoreFn = null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -88,6 +90,32 @@
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+  }
+
+  function dismissUndoBanner() {
+    clearInterval(undoCountdownTimer);
+    undoCountdownTimer = null;
+    undoRestoreFn = null;
+    $('undoToast').classList.add('hidden');
+  }
+
+  function showUndoBanner(label, onRestore) {
+    dismissUndoBanner();
+    undoRestoreFn = onRestore;
+    let remainingSec = 10;
+    const renderText = () => {
+      $('undoToastMsg').textContent = `${label} (${remainingSec}s)`;
+    };
+    renderText();
+    $('undoToast').classList.remove('hidden');
+    undoCountdownTimer = setInterval(() => {
+      remainingSec -= 1;
+      if (remainingSec <= 0) {
+        dismissUndoBanner();
+      } else {
+        renderText();
+      }
+    }, 1000);
   }
 
   function setSyncBadge(kind, text) {
@@ -1303,7 +1331,12 @@
         editBtn.className = 'btn btn-ghost btn-sm';
         editBtn.textContent = 'Sửa';
         editBtn.onclick = () => openCourseEditModal(c.id);
-        btns.appendChild(editBtn);
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-danger-ghost btn-sm';
+        delBtn.textContent = 'Xóa';
+        delBtn.onclick = () => deleteCourseWithUndo(c.id);
+        btns.append(editBtn, delBtn);
 
         item.append(info, btns);
         list.appendChild(item);
@@ -1340,13 +1373,21 @@
         }
         info.append(titleEl, cntEl, subEl);
 
+        const btns = document.createElement('div');
+        btns.className = 'btn-group';
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'btn btn-primary btn-sm';
         btn.textContent = '⚙ Đặt lịch cố định';
         btn.onclick = () => openCourseEditFromLegacy(g.title, g.firstSession, g);
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-danger-ghost btn-sm';
+        delBtn.textContent = 'Xóa';
+        delBtn.onclick = () => deleteLegacySubjectWithUndo(g.title, g.count);
+        btns.append(btn, delBtn);
 
-        item.append(info, btn);
+        item.append(info, btns);
         legList.appendChild(item);
       }
     }
@@ -1448,15 +1489,63 @@
     showToast(`Đã lưu lịch cố định cho môn "${res.value.name}".`);
   });
 
-  $('deleteCourseBtn').addEventListener('click', async () => {
-    if (!editingCourseId || isReadOnly()) return;
-    if (!confirm('Xóa lịch cố định của môn học này khỏi tất cả các tuần?')) return;
-    state.courses = (state.courses || []).filter((c) => c.id !== editingCourseId);
-    state.sessions = state.sessions.filter((s) => s.courseId !== editingCourseId);
-    $('courseEditModal').close();
-    if ($('coursesModal').open) renderCoursesModal();
+  async function deleteCourseWithUndo(courseId) {
+    if (!courseId || isReadOnly()) return;
+    const courses = state.courses || [];
+    const idx = courses.findIndex((c) => c.id === courseId);
+    if (idx < 0) return;
+    const removedCourse = { ...courses[idx] };
+    if (!confirm(`Bạn có chắc muốn xóa môn "${removedCourse.name}" khỏi tất cả các tuần không?`)) return;
+
+    const removedOverrides = state.sessions.filter((s) => s.courseId === courseId);
+    state.courses = courses.filter((c) => c.id !== courseId);
+    state.sessions = state.sessions.filter((s) => s.courseId !== courseId);
+
+    if ($('courseEditModal').open) $('courseEditModal').close();
+    if ($('coursesModal').open) $('coursesModal').close();
     await persistChange();
-    showToast('Đã xóa môn học cố định.');
+
+    showUndoBanner(`Đã xóa môn "${removedCourse.name}"`, async () => {
+      if (!Array.isArray(state.courses)) state.courses = [];
+      if (!state.courses.some((c) => c.id === removedCourse.id)) {
+        const insertAt = Math.min(idx, state.courses.length);
+        state.courses.splice(insertAt, 0, removedCourse);
+      }
+      const existingIds = new Set(state.sessions.map((s) => s.id));
+      for (const s of removedOverrides) {
+        if (!existingIds.has(s.id)) state.sessions.push(s);
+      }
+      await persistChange();
+      showToast(`Đã hoàn tác môn "${removedCourse.name}".`);
+    });
+  }
+
+  async function deleteLegacySubjectWithUndo(title, count) {
+    if (!title || isReadOnly()) return;
+    if (!confirm(`Bạn có chắc muốn xóa tất cả ${count} buổi của môn "${title}" không?`)) return;
+
+    const target = String(title).trim().toLowerCase();
+    const removedSessions = state.sessions.filter(
+      (s) => s.type === 'study' && !s.courseId && String(s.title || '').trim().toLowerCase() === target
+    );
+    if (removedSessions.length === 0) return;
+
+    state.sessions = L.removeLegacyStudyByTitle(state.sessions, title);
+    if ($('coursesModal').open) $('coursesModal').close();
+    await persistChange();
+
+    showUndoBanner(`Đã xóa môn "${title}"`, async () => {
+      const existingIds = new Set(state.sessions.map((s) => s.id));
+      for (const s of removedSessions) {
+        if (!existingIds.has(s.id)) state.sessions.push(s);
+      }
+      await persistChange();
+      showToast(`Đã hoàn tác môn "${title}".`);
+    });
+  }
+
+  $('deleteCourseBtn').addEventListener('click', () => {
+    if (editingCourseId) deleteCourseWithUndo(editingCourseId);
   });
 
   // --- Payment Modal ---
@@ -1714,6 +1803,13 @@
   ['sessionDate', 'sessionStart', 'sessionEnd'].forEach((id) => {
     $(id).addEventListener('change', checkLiveConflictPreview);
   });
+
+  $('undoActionBtn').addEventListener('click', async () => {
+    const fn = undoRestoreFn;
+    dismissUndoBanner();
+    if (fn) await fn();
+  });
+  $('undoCloseBtn').addEventListener('click', () => dismissUndoBanner());
 
   document.querySelectorAll('.close-modal').forEach((btn) => {
     btn.addEventListener('click', () => btn.closest('dialog').close());
